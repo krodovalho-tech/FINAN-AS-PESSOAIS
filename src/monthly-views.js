@@ -33,6 +33,38 @@ export function paymentPayload(entry){
  return {...rest,notes:String(rest.notes||'').split('\n').filter(l=>!l.startsWith(PAYMENT_PREFIX)).join('\n')+'\n'+PAYMENT_PREFIX+JSON.stringify({payment_method})};
 }
 const monthKey=(year,month)=>`${year}-${String(month).padStart(2,'0')}`;
+
+function unicredLoanPaymentKey(entry){
+ const account=/^unicred\s*•\s*0*(\d+)$/i.exec(entry.bank || '')?.[1];
+ const contract=/^liquidacao de parcela de emprestimo\s*\(\s*doc\.:\s*(\d+)\s*\)$/i.exec(normalize(entry.description).trim())?.[1];
+ return account && contract && entry.source_id ? `${account}:${contract}` : null;
+}
+
+function loanPaymentsReplacingForecasts(rows,originals){
+ const payments=new Map(),forecasts=new Map();
+ for(const entry of rows){
+  if(entry.type!=='expense')continue;
+  if(entry.bank!=='Recorrência'){
+   const key=unicredLoanPaymentKey(entry);
+   if(key)payments.set(key,payments.has(key)?null:entry);
+   continue;
+  }
+  const root=originals.get(String(entry.source_id || '').split(':')[0]);
+  const imports=root?.reconciliation?.imports;
+  if(!Array.isArray(imports))continue;
+  const keys=new Set(imports.map(unicredLoanPaymentKey).filter(Boolean));
+  if(keys.size!==1)continue;
+  const [key]=keys;
+  forecasts.set(key,forecasts.has(key)||entry.confirmed===true?null:entry);
+ }
+ const replacements=new Map();
+ for(const [key,forecast] of forecasts){
+  const payment=payments.get(key);
+  if(forecast&&payment)replacements.set(forecast,payment);
+ }
+ return replacements;
+}
+
 export function monthlyViews(entries,year,month,excluded=[]){
  const key=monthKey(year,month),inMonth=e=>String(e.date).slice(0,7)===key;
  const raw=entries.filter(e=>!isCardPayment(e));
@@ -50,16 +82,19 @@ export function monthlyViews(entries,year,month,excluded=[]){
   const root=roots.find(r=>String(r.id)===e.source_id.split(':')[0]);
   return {...e,projection:true,root_id:root.id,payment_method:paymentMethod(root),notes:paymentPayload({...e,payment_method:paymentMethod(root)}).notes};
  });
- const scheduled=[...all,...forecasts].filter(inMonth);
+ const expanded=[...all,...forecasts];
+ const replacements=loanPaymentsReplacingForecasts(expanded.filter(inMonth),originals);
+ const realizedCommitments=new Set(replacements.values());
+ const scheduled=expanded.filter(e=>inMonth(e)&&!replacements.has(e));
  const inCommitmentMonth=e=>invoiceDetails(e) ? invoiceDetails(e).cycle===key : inMonth(e);
  const purchased=all.filter(e=>e.bank!=='Recorrência'||e.confirmed===true).slice().sort((a,b)=>(cardDetails(a)?.installment || 0)-(cardDetails(b)?.installment || 0));
  const purchases=purchaseCosts(purchased).filter(inMonth);
  const cash=scheduled.filter(e=>e.type==='expense'&& !['credit','unknown'].includes(paymentMethod(e)));
- const commitments=[...all,...forecasts].filter(e=>inCommitmentMonth(e)&&e.type==='expense'&&(invoiceDetails(e)||paymentMethod(e)==='credit'||e.recurring||e.bank==='Recorrência'));
+ const commitments=expanded.filter(e=>!replacements.has(e)&&inCommitmentMonth(e)&&e.type==='expense'&&(realizedCommitments.has(e)||invoiceDetails(e)||paymentMethod(e)==='credit'||e.recurring||e.bank==='Recorrência'));
  const unknown=scheduled.filter(e=>e.type==='expense'&&paymentMethod(e)==='unknown');
  const income=scheduled.filter(e=>e.type==='income'&&!invoiceDetails(e));
  const invoiceCredits=all.filter(e=>e.type==='income'&&invoiceDetails(e)?.cycle===key);
- return {purchases:[...income,...purchases],cash:[...income,...cash],commitments:[...income,...invoiceCredits,...commitments],unknown,forecasts};
+ return {purchases:[...income,...purchases],cash:[...income,...cash],commitments:[...income,...invoiceCredits,...commitments],unknown,forecasts:forecasts.filter(e=>!replacements.has(e))};
 }
 export function monthlyTotals(entries,year,month,excluded=[]){
  const views=monthlyViews(entries,year,month,excluded),sum=rows=>rows.filter(e=>e.type==='expense').reduce((n,e)=>n+Math.round(Number(e.amount)*100),0)/100;
