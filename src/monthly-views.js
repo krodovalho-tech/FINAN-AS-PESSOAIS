@@ -1,4 +1,4 @@
-import {cardDetails,isCardPayment,purchaseCosts,invoiceDetails} from '../lib/card.js';
+import {cardDetails,cardInstallment,isCardPayment,purchaseCosts,invoiceDetails} from '../lib/card.js';
 import {recurringPayload} from '../lib/entry-validation.js';
 const PAYMENT_PREFIX='@finance-payment:';
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -90,7 +90,7 @@ export function monthlyViews(entries,year,month,excluded=[]){
  const purchased=all.filter(e=>e.bank!=='Recorrência'||e.confirmed===true).slice().sort((a,b)=>(cardDetails(a)?.installment || 0)-(cardDetails(b)?.installment || 0));
  const purchases=purchaseCosts(purchased).filter(inMonth);
  const cash=scheduled.filter(e=>e.type==='expense'&& !['credit','unknown'].includes(paymentMethod(e)));
- const commitments=expanded.filter(e=>!replacements.has(e)&&inCommitmentMonth(e)&&e.type==='expense'&&(realizedCommitments.has(e)||invoiceDetails(e)||paymentMethod(e)==='credit'||e.recurring||e.bank==='Recorrência'));
+ const commitments=expanded.filter(e=>!replacements.has(e)&&inCommitmentMonth(e)&&e.type==='expense'&&(realizedCommitments.has(e)||cardInstallment(e)||e.recurring||e.bank==='Recorrência'));
  const unknown=scheduled.filter(e=>e.type==='expense'&&paymentMethod(e)==='unknown');
  const income=scheduled.filter(e=>e.type==='income'&&!invoiceDetails(e));
  const invoiceCredits=all.filter(e=>e.type==='income'&&invoiceDetails(e)?.cycle===key);

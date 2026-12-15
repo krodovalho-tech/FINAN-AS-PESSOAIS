@@ -8,7 +8,7 @@ import { monthlyViews, monthlyTotals, paymentMethod } from "./monthly-views.js";
 import { normalizeEntryForm, recurrenceCount } from "./entry-form.js";
 import { extractStatementBalances, extractUnicredBalance, statementAccount, statementBank } from "./statement-balances.js";
 import { detectImportFormat, parseImportJSON, parseUnicredCardCSV } from "./import.js";
-import { cardDetails, purchaseCosts, installmentSchedule, reconciliationCandidates, hasSource, planStatementImport, isCardPayment, dashboardEntries } from "../lib/card.js";
+import { cardDetails, cardInstallment, purchaseCosts, installmentSchedule, reconciliationCandidates, hasSource, planStatementImport, isCardPayment, dashboardEntries } from "../lib/card.js";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   PlusCircle, Trash2, TrendingUp, TrendingDown, DollarSign, BarChart3,
@@ -1217,10 +1217,10 @@ function Finance() {
         <p style={{color:'#aab9cb',fontSize:13,marginBottom:12}}>Parcelas de crédito e contas recorrentes do mês selecionado. Previsões ainda não confirmam pagamento.</p>
         <div style={{maxHeight:'55vh',overflowY:'auto'}}>
           {commitmentEntries.length===0 && <p style={{padding:'20px 0',color:'#aab9cb'}}>Nenhum compromisso cadastrado para este mês.</p>}
-          {commitmentEntries.map(e=>{const card=cardDetails(e);return <article key={e.id || e.source_id} style={{padding:'14px 0',borderBottom:'1px solid #35465c',overflowWrap:'anywhere'}}>
+          {commitmentEntries.map(e=>{const card=cardInstallment(e);return <article key={e.id || e.source_id} style={{padding:'14px 0',borderBottom:'1px solid #35465c',overflowWrap:'anywhere'}}>
             <div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><strong>{e.description}</strong><strong style={{color:'#ff929b',whiteSpace:'nowrap'}}>{fmt(e.amount)}</strong></div>
             <p style={{color:'#aab9cb',fontSize:13,marginTop:6}}>{String(e.date).slice(0,10).split('-').reverse().join('/')} · {dashboardCategory(e)}</p>
-            <p style={{color:'#75b8ff',fontSize:13,marginTop:6}}>{card?`Crédito · parcela ${card.installment}/${card.count}`:e.projection?'Recorrente · previsão calculada':e.bank==='Recorrência'?'Recorrente · previsão cadastrada':'Conta recorrente'}{e.confirmed===true?' · registro confirmado':''}</p>
+            <p style={{color:'#75b8ff',fontSize:13,marginTop:6}}>{card?`Crédito · parcela ${card.installment}/${card.count}`:e.projection?'Recorrente · previsão calculada':e.bank==='Recorrência'?'Recorrente · previsão cadastrada':e.recurring?'Conta recorrente':'Débito no extrato'}{e.confirmed===true?' · registro confirmado':''}</p>
             <button style={{...S.btn(false),marginTop:10}} onClick={()=>{setShowCommitments(false);setEditEntry(allEntries.find(original=>original.id===(e.projection?e.root_id:e.id)) || e);}}>{e.projection?'Conferir / editar recorrência original':'Conferir / editar lançamento'}</button>
           </article>;})}
         </div>
