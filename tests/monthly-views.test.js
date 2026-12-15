@@ -7,7 +7,7 @@ const expense=(id,amount,date,description,method)=>({id,type:'expense',category:
 test('compras integrais, gastos fora do crédito e compromissos mensais têm bases distintas',()=>{
  const card=installmentSchedule({...expense(1,300,'2026-11-10','Compra no cartão'),purchase_date:'2026-10-24'},3,'Teste','purchase-test').map((e,i)=>({...e,id:i+1}));
  const rows=[...card,expense(4,50,'2026-10-24','Mercado','debit'),expense(5,25,'2026-10-24','Almoço','credit'),expense(6,10,'2026-10-24','Refeição','ticket'),expense(7,20,'2026-10-24','Despesa não identificada'),{...expense(8,200,'2026-10-15','Contrato','bank'),recurring:true,recurrence_end_date:'2026-12-15'}];
- assert.deepEqual(monthlyTotals(rows,2026,10),{purchases:605,cash:260,commitments:225,unknown:20,unknownCount:1});
+ assert.deepEqual(monthlyTotals(rows,2026,10),{purchases:605,cash:260,commitments:200,unknown:20,unknownCount:1});
  assert.deepEqual(monthlyTotals(rows,2026,11),{purchases:0,cash:200,commitments:300,unknown:0,unknownCount:0});
  assert.equal(monthlyTotals(rows,2026,12).commitments,300);
  assert.equal(monthlyTotals(rows,2027,1).commitments,100);
@@ -40,12 +40,28 @@ test('legados usam evidência explícita; cartão Visa de extrato não é automa
  assert.equal(monthlyTotals([payment],2026,10).purchases,0);assert.equal(monthlyTotals([payment],2026,10).commitments,0);
 });
 
-test('conferência: Pix/débito avulsos ficam fora; lote recorrente integra compromissos',()=>{
+test('despesas avulsas ficam em compras; lote recorrente integra compromissos',()=>{
  const rows=[expense(1,16.98,'2026-10-24','Supermercado — Débito'),expense(2,15,'2026-10-23','Refeição — Pix'),{...expense(3,524.09,'2026-10-01','Lote QD de teste','bank'),recurring:true},expense(4,20,'2026-10-23','Compra — crédito')];
  const views=monthlyViews(rows,2026,10);
- assert.deepEqual(views.commitments.filter(e=>e.type==='expense').map(e=>e.id),[3,4]);
+ assert.deepEqual(views.commitments.filter(e=>e.type==='expense').map(e=>e.id),[3]);
+ assert.deepEqual(views.purchases.filter(e=>e.type==='expense').map(e=>e.id),[1,2,3,4]);
  assert.deepEqual(views.cash.filter(e=>e.type==='expense').map(e=>e.id),[1,2,3]);
- assert.equal(monthlyTotals(rows,2026,10).commitments,544.09);
+ assert.equal(monthlyTotals(rows,2026,10).commitments,524.09);
+});
+
+test('crédito avulso, parcela única e compra à vista da fatura ficam fora dos compromissos',()=>{
+ const onePayment=installmentSchedule(expense(1,14,'2026-12-05','Estacionamento'),1,'Teste','single-payment')[0];
+ const invoicePurchase={...expense(2,242.19,'2026-12-05','Jantar'),reconciliation:{invoice:{cycle:'2027-01',installment:null,count:null}}};
+ const importedInstallment={...expense(3,60,'2026-12-05','Roupa (1/2)'),reconciliation:{invoice:{cycle:'2027-01',installment:1,count:2}}};
+ const subscription={...expense(4,25,'2026-12-05','Assinatura','credit'),recurring:true};
+ const singleInvoice={...expense(5,10.31,'2026-12-05','Roupa (1/1)'),reconciliation:{invoice:{cycle:'2027-01',installment:1,count:1}}};
+ const rows=[onePayment,invoicePurchase,importedInstallment,subscription,singleInvoice];
+ assert.deepEqual(monthlyViews(rows,2026,12).purchases.map(e=>e.id),[2,4,5,1]);
+ assert.deepEqual(monthlyViews(rows,2026,12).commitments,[subscription]);
+ const january=monthlyViews(rows,2027,1).commitments;
+ assert.equal(january.length,2);
+ assert.ok(january.includes(importedInstallment));
+ assert.ok(january.some(e=>e.projection && e.root_id===subscription.id));
 });
 
 test('compra integral usa a primeira parcela como origem de edição, mesmo com dados em ordem invertida',()=>{
