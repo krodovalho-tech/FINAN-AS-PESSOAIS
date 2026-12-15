@@ -53,3 +53,26 @@ test('compra integral usa a primeira parcela como origem de edição, mesmo com 
  const purchase=monthlyViews(schedule.reverse(),2026,10).purchases[0];
  assert.equal(purchase.id,10);assert.equal(purchase.amount,300);
 });
+
+test('o débito da parcela Unicred substitui a previsão do mesmo contrato e conta naquele mês',()=>{
+ const bank='Unicred • 123456';
+ const description='LIQUIDACAO DE PARCELA DE EMPRESTIMO ( Doc.: 2026000001 )';
+ const root={...expense(1,1256.81,'2026-10-15','Parcela de empréstimo Unicred','bank'),bank:'Assistente',recurring:true,
+  reconciliation:{imports:[{bank,description,source_id:'outubro'}]}};
+ const paid={...expense(2,1263.30,'2026-11-16',description),bank,source_id:'novembro'};
+ const savedForecast={...expense(3,1256.81,'2026-11-15',root.description),bank:'Recorrência',source_id:'1:2026-11-01',confirmed:false};
+
+ for(const rows of [[root,paid],[root,paid,savedForecast]]){
+  const november=monthlyViews(rows,2026,11);
+  for(const view of ['purchases','cash','commitments'])assert.deepEqual(november[view],[paid]);
+  assert.equal(november.forecasts.length,0);
+  assert.equal(monthlyTotals(rows,2026,12).commitments,1256.81);
+ }
+
+ const otherAccount={...paid,bank:'Unicred • 654321'};
+ assert.equal(monthlyTotals([root,otherAccount],2026,11).cash,2520.11);
+ const otherContract={...paid,description:description.replace('2026000001','2026000002')};
+ assert.equal(monthlyTotals([root,otherContract],2026,11).cash,2520.11);
+ const secondDebit={...paid,id:4,source_id:'outro debito'};
+ assert.equal(monthlyViews([root,paid,secondDebit],2026,11).forecasts.length,1);
+});
